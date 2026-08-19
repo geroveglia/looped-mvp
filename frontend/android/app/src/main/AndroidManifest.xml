@@ -46,6 +46,14 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <!-- Channel FCM posts to when the app is backgrounded or killed. Must
+             match the channel NotificationService.init() creates, or Android
+             silently files pushes under a low-importance fallback channel and
+             they never make a sound. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="looped_push" />
         
         <!-- Foreground service for flutter_foreground_task.
              Warning: do not change the service name. -->
@@ -54,10 +62,12 @@
             android:foregroundServiceType="health"
             android:exported="false" />
 
-        <!-- FileProvider required for social_share to share files on Android 24+ -->
+        <!-- Hands the session card to Instagram as a content:// URI.
+             A file:// path is unreadable from another app's process on
+             Android 24+. Authority must match MainActivity.shareToStories(). -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.com.shekarmudaliyar.social_share"
+            android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true"
             tools:replace="android:authorities">

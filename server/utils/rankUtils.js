@@ -47,7 +47,10 @@ function getRankMeta(rank) {
  * Get the next rank threshold info (for progress bars).
  */
 function getNextRankInfo(currentRank, monthlyPoints) {
-  const currentIdx = RANK_THRESHOLDS.findIndex(r => r.rank === currentRank);
+  let currentIdx = RANK_THRESHOLDS.findIndex(r => r.rank === currentRank);
+  // An unrecognised rank (stale client, hand-edited document) used to fall
+  // through to RANK_THRESHOLDS[-1] and throw on `.min`. Treat it as ghost.
+  if (currentIdx === -1) currentIdx = 0;
   // If immortal or VIP (max before immortal), no "next" threshold
   if (currentIdx >= RANK_THRESHOLDS.length - 2) {
     // VIP → next is Immortal (Top 100 based, no fixed threshold)

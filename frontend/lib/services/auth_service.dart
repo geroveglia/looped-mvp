@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -9,6 +10,7 @@ import 'dance_session_manager.dart';
 import 'solo_session_manager.dart';
 import 'motion_scoring_service.dart';
 import 'leaderboard_service.dart';
+import 'push_notification_service.dart';
 
 class AuthService with ChangeNotifier {
   final ApiService _api = ApiService();
@@ -47,6 +49,10 @@ class AuthService with ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('token', _token!);
       await prefs.setString('userId', _userId!);
+
+      // Not awaited: fetching the FCM token hits the network and would stall
+      // the transition to the home screen. Failures retry on the next launch.
+      unawaited(PushNotificationService().registerToken());
 
       notifyListeners();
     } catch (e) {
@@ -87,6 +93,10 @@ class AuthService with ChangeNotifier {
       await prefs.setString('token', _token!);
       await prefs.setString('userId', _userId!);
 
+      // Not awaited: fetching the FCM token hits the network and would stall
+      // the transition to the home screen. Failures retry on the next launch.
+      unawaited(PushNotificationService().registerToken());
+
       notifyListeners();
     } catch (e) {
       debugPrint('Google Login Error Details: $e');
@@ -101,6 +111,12 @@ class AuthService with ChangeNotifier {
     _token = prefs.getString('token');
     _userId = prefs.getString('userId');
     _isAuth = true;
+
+    // Re-register on every launch: FCM rotates tokens on app data clear,
+    // reinstall and restore-to-new-device, and the server only learns about it
+    // when we tell it.
+    unawaited(PushNotificationService().registerToken());
+
     notifyListeners();
   }
 
@@ -157,6 +173,11 @@ class AuthService with ChangeNotifier {
     MotionScoringService? motionScoringService,
     LeaderboardService? leaderboardService,
   }) async {
+    // Must run while the auth token is still in SharedPreferences — the
+    // endpoint is authenticated. Otherwise this phone keeps receiving pushes
+    // addressed to the account that just signed out.
+    await PushNotificationService().unregisterToken();
+
     _token = null;
     _userId = null;
     _isAuth = false;

@@ -341,6 +341,24 @@ router.put('/fcm-token', auth, async (req, res) => {
     }
 });
 
+// Un-register an FCM device token. Called on logout: without this the device
+// keeps receiving pushes meant for the account that just signed out, and the
+// next user of the same phone would see them too.
+router.delete('/fcm-token', auth, async (req, res) => {
+    try {
+        const { token } = req.body || {};
+        if (!token || typeof token !== 'string') {
+            return res.status(400).json({ error: 'token required' });
+        }
+        await User.findByIdAndUpdate(req.user._id, {
+            $pull: { fcm_tokens: token }
+        });
+        res.json({ ok: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // Update Profile
 router.patch('/update', auth, async (req, res) => {
     try {

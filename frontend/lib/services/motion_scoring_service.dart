@@ -15,7 +15,6 @@ class MotionScoringService with ChangeNotifier, WidgetsBindingObserver {
   // Background / Screen-lock tracking
   bool _isInBackground = false;
   bool get isInBackground => _isInBackground;
-  bool _wasDancingBeforeBackground = false;
 
   // Debug Stats
   double _lastDynamic = 0.0;
@@ -77,7 +76,6 @@ class MotionScoringService with ChangeNotifier, WidgetsBindingObserver {
     _recentGyroMagnitudes.clear();
     _lastSampleTime = null;
     _isInBackground = false;
-    _wasDancingBeforeBackground = false;
     WidgetsBinding.instance.addObserver(this);
     reset();
     resume();
@@ -319,7 +317,6 @@ class MotionScoringService with ChangeNotifier, WidgetsBindingObserver {
     if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
       // Screen off / app backgrounded: kill battery-hungry sensors
       if (!_isInBackground) {
-        _wasDancingBeforeBackground = _isDancing;
         _isInBackground = true;
         debugPrint('MotionScoringService: App backgrounded — stopping accelerometer/gyro to save battery');
         _accelSub?.cancel();

@@ -52,6 +52,12 @@
 	<string>Looped usa tu ubicación solo para verificar que estás en el evento al que te querés unir.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Looped accede a tus fotos solo para elegir tu avatar o la imagen de un evento.</string>
+	<!-- Lets FCM wake the app for a push while it is backgrounded. Without
+	     this, iOS only delivers notifications the user taps. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 	<!-- Google Sign-In: uncomment and set your iOS OAuth client's reversed
 	     ID (from Google Cloud Console → Credentials → iOS client) -->
 	<!--

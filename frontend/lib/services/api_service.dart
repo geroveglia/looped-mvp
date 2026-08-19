@@ -37,6 +37,19 @@ class ApiService {
     return _processResponse(response);
   }
 
+  Future<dynamic> put(String endpoint, Map<String, dynamic> data) async {
+    final url = Uri.parse('$baseUrl$endpoint');
+    final headers = await getHeaders();
+
+    final response = await http.put(
+      url,
+      headers: headers,
+      body: jsonEncode(data),
+    );
+
+    return _processResponse(response);
+  }
+
   Future<dynamic> patch(String endpoint, Map<String, dynamic> data) async {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await getHeaders();
@@ -58,11 +71,17 @@ class ApiService {
     return _processResponse(response);
   }
 
-  Future<dynamic> delete(String endpoint) async {
+  /// [data] is optional because most deletes carry no body; DELETE
+  /// /auth/fcm-token is the exception (it needs the token to un-register).
+  Future<dynamic> delete(String endpoint, [Map<String, dynamic>? data]) async {
     final url = Uri.parse('$baseUrl$endpoint');
     final headers = await getHeaders();
 
-    final response = await http.delete(url, headers: headers);
+    final response = await http.delete(
+      url,
+      headers: headers,
+      body: data == null ? null : jsonEncode(data),
+    );
     return _processResponse(response);
   }
 

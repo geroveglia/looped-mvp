@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to the same branch makes the in-flight run irrelevant.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Backend (Node)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Matches the runtime on Render. The suite uses node:test, which
+          # needs 18+.
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+  frontend:
+    name: App (Flutter)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          # Pinned, not "stable": the plugin set in pubspec.lock does not
+          # resolve on newer Flutter releases. Keep in step with the SDK used
+          # locally (see the root README).
+          flutter-version: '3.38.5'
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Static analysis
+        # The tree still carries ~125 deprecation infos, so only errors and
+        # warnings fail the build. Drop this flag once those are cleaned up.
+        run: flutter analyze --no-fatal-infos
+
+      - name: Unit and widget tests
+        run: flutter test
+
+      - name: Build release APK
+        # Catches breakage that analysis cannot see: Gradle config, the
+        # Kotlin method channel, manifest merging. Unsigned here — CI has no
+        # keystore, so android/app/build.gradle.kts falls back to debug keys.
+        run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-unsigned
+          path: frontend/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7

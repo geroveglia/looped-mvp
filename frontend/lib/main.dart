@@ -13,13 +13,19 @@ import 'ui/now_dancing_overlay.dart';
 import 'ui/app_theme.dart';
 
 import 'services/notification_service.dart';
+import 'services/push_notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  
+
   // Initialize Notifications
   final notifications = NotificationService();
   await notifications.init();
+
+  // Firebase Cloud Messaging. No-ops when the build has no google-services.json,
+  // so this is safe to call unconditionally. The device token is registered
+  // later, once we know which account is logged in (see AuthService).
+  await PushNotificationService().init();
 
   runApp(
     MultiProvider(

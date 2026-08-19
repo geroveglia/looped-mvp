@@ -45,12 +45,61 @@ class NotificationService {
 
     // Android 13+ requires the POST_NOTIFICATIONS runtime permission, otherwise
     // scheduled reminders are silently never shown to the user.
-    await _notifications
+    final androidPlugin = _notifications
         .resolvePlatformSpecificImplementation<
-            AndroidFlutterLocalNotificationsPlugin>()
-        ?.requestNotificationsPermission();
+            AndroidFlutterLocalNotificationsPlugin>();
+
+    await androidPlugin?.requestNotificationsPermission();
+
+    // The channel FCM pushes land on. It has to exist before the first push
+    // arrives: Android creates a low-importance fallback channel otherwise, and
+    // importance can never be raised afterwards — the user would have to change
+    // it by hand in system settings. Its id is declared to FCM in
+    // AndroidManifest.xml (default_notification_channel_id).
+    await androidPlugin?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _pushChannelId,
+        'Looped',
+        description: 'Event reminders, friend requests and results',
+        importance: Importance.high,
+      ),
+    );
 
     _initialized = true;
+  }
+
+  static const String _pushChannelId = 'looped_push';
+
+  /// Draws a notification for an FCM message received while the app is in the
+  /// foreground. Android suppresses the system tray in that state, so without
+  /// this the user sees nothing at all.
+  Future<void> showPushMessage({
+    required String title,
+    required String body,
+  }) async {
+    if (_unsupported) return;
+
+    const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
+      _pushChannelId,
+      'Looped',
+      channelDescription: 'Event reminders, friend requests and results',
+      importance: Importance.high,
+      priority: Priority.high,
+      color: Color(0xFF00D9A5),
+    );
+
+    const NotificationDetails platformDetails = NotificationDetails(
+      android: androidDetails,
+      iOS: DarwinNotificationDetails(
+        presentAlert: true,
+        presentBadge: true,
+        presentSound: true,
+      ),
+    );
+
+    // Unique-ish id so a burst of pushes stacks instead of overwriting itself.
+    final id = DateTime.now().millisecondsSinceEpoch.remainder(1 << 30);
+    await _notifications.show(id, title, body, platformDetails);
   }
 
   Future<void> showHydrationReminder() async {

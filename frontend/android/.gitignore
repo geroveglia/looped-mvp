@@ -12,3 +12,7 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Firebase config: per-project, generated from the Firebase console.
+# See android/README-firebase.md.
+google-services.json

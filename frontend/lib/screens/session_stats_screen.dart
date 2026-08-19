@@ -2,6 +2,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:screenshot/screenshot.dart';
 import 'package:share_plus/share_plus.dart';
+import '../services/instagram_share_service.dart';
 import '../ui/app_theme.dart';
 
 class SessionStatsScreen extends StatefulWidget {
@@ -248,10 +249,16 @@ class _SessionStatsScreenState extends State<SessionStatsScreen> {
   }
 
   Future<void> _shareToInstagramStories(Uint8List imageBytes) async {
-    // Direct Instagram Stories sharing previously relied on the `social_share`
-    // plugin, which is abandoned and no longer compiles against current Flutter.
-    // We share through the native OS sheet instead — the user can pick Instagram
-    // (or any other app) from there.
+    setState(() => _isSharing = true);
+    try {
+      // Opens the Stories composer directly when Instagram is installed and a
+      // Facebook App ID is configured. Anything else — no app id, Instagram not
+      // installed, iOS, an intent that fails — falls through to the OS sheet,
+      // where the user can still pick Instagram manually.
+      if (await InstagramShareService.shareToStories(imageBytes)) return;
+    } finally {
+      if (mounted) setState(() => _isSharing = false);
+    }
     await _shareToSystemShare(imageBytes);
   }
 
