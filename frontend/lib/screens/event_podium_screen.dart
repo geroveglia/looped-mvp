@@ -1,12 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:screenshot/screenshot.dart';
-import 'package:share_plus/share_plus.dart';
 
 import '../models/leaderboard_model.dart';
+import '../models/my_event_stats.dart';
 import '../services/api_service.dart';
 import '../ui/app_theme.dart';
 import '../ui/my_event_stats_sheet.dart';
 import '../ui/ranked_avatar.dart';
+import 'share_story_screen.dart';
 
 /// Final results of an ended event: top-3 podium, your position, and an
 /// Instagram-ready share card. This is THE shareable moment of the app.
@@ -26,7 +26,6 @@ class EventPodiumScreen extends StatefulWidget {
 
 class _EventPodiumScreenState extends State<EventPodiumScreen> {
   final ApiService _api = ApiService();
-  final ScreenshotController _screenshotController = ScreenshotController();
 
   LeaderboardResponse? _data;
   bool _isLoading = true;
@@ -41,8 +40,7 @@ class _EventPodiumScreenState extends State<EventPodiumScreen> {
 
   Future<void> _loadResults() async {
     try {
-      final response =
-          await _api.get('/events/${widget.eventId}/leaderboard');
+      final response = await _api.get('/events/${widget.eventId}/leaderboard');
       if (mounted) {
         setState(() {
           _data = LeaderboardResponse.fromJson(response);
@@ -59,30 +57,58 @@ class _EventPodiumScreenState extends State<EventPodiumScreen> {
     }
   }
 
+  /// Antes mandabamos una captura de la tarjeta: una foto de la pantalla de la
+  /// app, con su fondo negro, que en una story queda como un recorte pegado.
+  /// Ahora el share pasa por el mismo compositor que la sesion, que exporta un
+  /// PNG transparente con los numeros — la foto la pone el usuario en Instagram.
+  ///
+  /// Los totales de la noche (duracion, tandas, mejor tanda) los tiene
+  /// /my-stats, no el leaderboard, asi que los pedimos antes de abrirlo. Si esa
+  /// llamada falla el sticker sale igual, con puesto, puntos y podio.
   Future<void> _share() async {
     if (_isSharing) return;
     setState(() => _isSharing = true);
+
+    final my = _data?.myPosition;
+    final stats = <String, dynamic>{
+      'points': my?.points ?? 0,
+      'rank': my?.rank ?? 0,
+    };
+
     try {
-      final image = await _screenshotController.capture();
-      if (image == null) return;
-
-      final myRank = _data?.myPosition.rank ?? 0;
-      final text = myRank > 0
-          ? 'Salí #$myRank en ${widget.eventName} 🏆🕺 #LoopedApp'
-          : 'Así quedó el podio de ${widget.eventName} 🏆 #LoopedApp';
-
-      await Share.shareXFiles(
-        [XFile.fromData(image, name: 'looped_podium.png', mimeType: 'image/png')],
-        text: text,
-      );
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error al compartir: $e')));
+      final response = await _api.get('/events/${widget.eventId}/my-stats');
+      final mine =
+          MyEventStats.fromJson(Map<String, dynamic>.from(response as Map));
+      if (!mine.neverDanced) {
+        stats['points'] = mine.summary.points;
+        stats['duration_seconds'] = mine.summary.danceSeconds;
+        stats['tandas'] = mine.summary.sessionsCount;
+        stats['best'] = mine.summary.bestSessionPoints;
+        if (mine.rank > 0) stats['rank'] = mine.rank;
+        // El leaderboard viene recortado al top N, asi que el total de
+        // bailarines solo lo sabemos por acá.
+        stats['dancers'] = mine.totalDancers;
       }
-    } finally {
-      if (mounted) setState(() => _isSharing = false);
+    } catch (_) {
+      // Extras: sin ellos el sticker sigue en pie.
     }
+
+    if (!mounted) return;
+    setState(() => _isSharing = false);
+
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ShareStoryScreen.eventResult(
+          stats: stats,
+          eventName: widget.eventName,
+          podium: (_data?.leaderboard ?? [])
+              .take(3)
+              .map((e) =>
+                  StoryPodiumSpot(username: e.username, points: e.points))
+              .toList(),
+        ),
+      ),
+    );
   }
 
   // Antes abría SessionStatsScreen con sessions.first: la primera tanda de la
@@ -106,11 +132,14 @@ class _EventPodiumScreenState extends State<EventPodiumScreen> {
         leading: const BackButton(color: Colors.white),
         title: const Text('Resultados finales',
             style: TextStyle(
-                color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.bold)),
         centerTitle: true,
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator(color: AppTheme.accent))
+          ? const Center(
+              child: CircularProgressIndicator(color: AppTheme.accent))
           : _error != null
               ? Center(
                   child: Padding(
@@ -144,70 +173,69 @@ class _EventPodiumScreenState extends State<EventPodiumScreen> {
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
       child: Column(
         children: [
-          // Shareable card (captured by the screenshot controller)
-          Screenshot(
-            controller: _screenshotController,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
-              decoration: BoxDecoration(
-                color: const Color(0xFF0D0D0D),
-                borderRadius: BorderRadius.circular(28),
-                border: Border.all(color: AppTheme.accent.withOpacity(0.25)),
-              ),
-              child: Column(
-                children: [
-                  const Text('🏆', style: TextStyle(fontSize: 36)),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.eventName.toUpperCase(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
+          // Como se ve el resultado dentro de la app. Lo que se comparte no es
+          // esta tarjeta sino el sticker transparente de ShareStoryScreen.
+          Container(
+            padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0D0D0D),
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: AppTheme.accent.withOpacity(0.25)),
+            ),
+            child: Column(
+              children: [
+                const Text('🏆', style: TextStyle(fontSize: 36)),
+                const SizedBox(height: 8),
+                Text(
+                  widget.eventName.toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1),
+                ),
+                const SizedBox(height: 4),
+                const Text('PODIO FINAL',
+                    style: TextStyle(
+                        color: AppTheme.accent,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text('PODIO FINAL',
-                      style: TextStyle(
-                          color: AppTheme.accent,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 2)),
-                  const SizedBox(height: 28),
-                  if (entries.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text('Nadie bailó en este evento',
-                          style: TextStyle(color: AppTheme.textSecondary)),
-                    )
-                  else
-                    _buildPodium(entries),
-                  if (my != null && my.rank > 0) ...[
-                    const SizedBox(height: 24),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 20, vertical: 12),
-                      decoration: BoxDecoration(
-                        color: AppTheme.accent.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(100),
-                        border:
-                            Border.all(color: AppTheme.accent.withOpacity(0.3)),
-                      ),
-                      child: Text(
-                        'Tu posición: #${my.rank} · ${_formatNumber(my.points)} pts',
-                        style: const TextStyle(
-                            color: AppTheme.accent,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14),
-                      ),
+                        letterSpacing: 2)),
+                const SizedBox(height: 28),
+                if (entries.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24),
+                    child: Text('Nadie bailó en este evento',
+                        style: TextStyle(color: AppTheme.textSecondary)),
+                  )
+                else
+                  _buildPodium(entries),
+                if (my != null && my.rank > 0) ...[
+                  const SizedBox(height: 24),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accent.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(100),
+                      border:
+                          Border.all(color: AppTheme.accent.withOpacity(0.3)),
                     ),
-                  ],
-                  const SizedBox(height: 16),
-                  const Text('Looped — dance. compete. repeat.',
-                      style: TextStyle(color: AppTheme.textSecondary, fontSize: 10)),
+                    child: Text(
+                      'Tu posición: #${my.rank} · ${_formatNumber(my.points)} pts',
+                      style: const TextStyle(
+                          color: AppTheme.accent,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14),
+                    ),
+                  ),
                 ],
-              ),
+                const SizedBox(height: 16),
+                const Text('Looped — dance. compete. repeat.',
+                    style:
+                        TextStyle(color: AppTheme.textSecondary, fontSize: 10)),
+              ],
             ),
           ),
 

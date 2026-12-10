@@ -24,6 +24,17 @@ class _StoryStat {
   const _StoryStat(this.id, this.label, this.value, {this.unit = ''});
 }
 
+/// Un lugar del podio, para el sticker de fin de fiesta.
+///
+/// Va sin avatar a proposito: las fotos son remotas y el capture no espera a
+/// que bajen, asi que un podio de texto es lo unico que sale siempre entero.
+class StoryPodiumSpot {
+  final String username;
+  final int points;
+
+  const StoryPodiumSpot({required this.username, required this.points});
+}
+
 /// Arma el sticker de stats que se manda a Instagram Stories, como hace Strava.
 ///
 /// No tocamos la foto: exportamos un PNG **transparente** con las metricas y se
@@ -37,11 +48,29 @@ class ShareStoryScreen extends StatefulWidget {
   final Map<String, dynamic> stats;
   final String? eventName;
 
+  /// Top 3 de la fiesta. Vacio cuando lo que se comparte es una sesion suelta.
+  final List<StoryPodiumSpot> podium;
+
+  /// Cambia los textos ("sesion" vs "fiesta") y el caption del share sheet.
+  final bool isEventResult;
+
   const ShareStoryScreen({
     super.key,
     required this.stats,
     this.eventName,
-  });
+  })  : podium = const [],
+        isEventResult = false;
+
+  /// El cierre de la fiesta: podio, tu puesto y los totales de la noche.
+  ///
+  /// [stats] acepta las mismas claves que la sesion — lo que no venga se cae
+  /// solo del sticker — mas `rank`, `dancers`, `tandas` y `best`.
+  const ShareStoryScreen.eventResult({
+    super.key,
+    required this.stats,
+    required this.eventName,
+    this.podium = const [],
+  }) : isEventResult = true;
 
   @override
   State<ShareStoryScreen> createState() => _ShareStoryScreenState();
@@ -51,9 +80,13 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
   final ScreenshotController _screenshotController = ScreenshotController();
 
   bool _busy = false;
+
   /// Solo para el preview: deja probar como se lee el sticker sobre una foto
   /// clara o una oscura. No se captura.
   bool _lightBackdrop = false;
+
+  /// El podio se prende y apaga como cualquier stat, con su propio chip.
+  bool _showPodium = true;
 
   late final List<_StoryStat> _allStats;
   late final Set<String> _visible;
@@ -65,8 +98,10 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
     _allStats = _buildStats();
     _intensities = _readIntensities();
     // Arrancamos mostrando todo lo que tenga un valor real, hasta 6: mas que
-    // eso y el sticker tapa media foto.
-    _visible = _allStats.where(_hasValue).take(6).map((s) => s.id).toSet();
+    // eso y el sticker tapa media foto. Con el podio arriba entran menos.
+    final maxStats = widget.podium.isEmpty ? 6 : 4;
+    _visible =
+        _allStats.where(_hasValue).take(maxStats).map((s) => s.id).toSet();
     // Los puntos siempre van, aunque la sesion haya sido de cero.
     _visible.add('points');
   }
@@ -93,9 +128,20 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
         ((stats['duration_seconds'] ?? stats['duration_sec'] ?? 0) as num)
             .toInt();
 
+    final rank = (stats['rank'] as num?)?.toInt() ?? 0;
+
     return [
+      // Solo existen en el cierre de fiesta; en una sesion suelta vienen en 0 y
+      // _hasValue los deja afuera.
+      _StoryStat('rank', 'PUESTO', rank > 0 ? '#$rank' : '0'),
       _StoryStat('points', 'PUNTOS', _formatNumber(points)),
+      _StoryStat('dancers', 'BAILARINES',
+          _formatNumber((stats['dancers'] as num?)?.toInt() ?? 0)),
       _StoryStat('duration', 'DURACION', _formatDuration(durationSec)),
+      _StoryStat(
+          'tandas', 'TANDAS', '${(stats['tandas'] as num?)?.toInt() ?? 0}'),
+      _StoryStat('best', 'MEJOR TANDA',
+          _formatNumber((stats['best'] as num?)?.toInt() ?? 0)),
       _StoryStat(
         'steps',
         'PASOS',
@@ -169,15 +215,24 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
 
   Future<void> _systemShare(File file) async {
     try {
-      final points = widget.stats['points'] ?? 0;
-      final event = widget.eventName ?? 'Dance Session';
       await Share.shareXFiles(
         [XFile(file.path, mimeType: 'image/png')],
-        text: 'Hice $points puntos en $event! 🎵🕺 #LoopedApp',
+        text: _caption,
       );
     } catch (e) {
       _toast('Error al compartir: $e');
     }
+  }
+
+  String get _caption {
+    final event = widget.eventName ?? 'Dance Session';
+    final rank = (widget.stats['rank'] as num?)?.toInt() ?? 0;
+    if (widget.isEventResult) {
+      return rank > 0
+          ? 'Salí #$rank en $event 🏆🕺 #LoopedApp'
+          : 'Así quedó el podio de $event 🏆 #LoopedApp';
+    }
+    return 'Hice ${widget.stats['points'] ?? 0} puntos en $event! 🎵🕺 #LoopedApp';
   }
 
   void _toast(String message) {
@@ -219,7 +274,9 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
                   const Icon(Icons.share, color: AppTheme.accent, size: 22),
                   const SizedBox(width: 8),
                   Text(
-                    'COMPARTIR SESION',
+                    widget.isEventResult
+                        ? 'COMPARTIR RESULTADO'
+                        : 'COMPARTIR SESION',
                     style: AppTheme.labelLarge.copyWith(
                       color: Colors.white,
                       letterSpacing: 2,
@@ -304,8 +361,9 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color:
-                      gradient == null ? AppTheme.accent.withOpacity(0.2) : null,
+                  color: gradient == null
+                      ? AppTheme.accent.withOpacity(0.2)
+                      : null,
                   gradient: gradient == null
                       ? null
                       : LinearGradient(
@@ -391,6 +449,10 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
               ),
             ),
             const SizedBox(height: 18),
+          ],
+          if (_showPodium && widget.podium.isNotEmpty) ...[
+            _buildPodium(),
+            const SizedBox(height: 20),
           ],
           _buildStatGrid(visible),
           if (_intensities.isNotEmpty) ...[
@@ -478,6 +540,50 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
     return out;
   }
 
+  /// Podio de la fiesta, en texto. Las medallas son emoji para que se lean
+  /// igual sin depender de ningun asset dentro del PNG.
+  Widget _buildPodium() {
+    const medals = ['🥇', '🥈', '🥉'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: widget.podium.take(3).toList().asMap().entries.map((e) {
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(
+            children: [
+              Text(medals[e.key], style: const TextStyle(fontSize: 17)),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
+                  e.value.username,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    shadows: _textShadows,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                _formatNumber(e.value.points),
+                style: const TextStyle(
+                  color: AppTheme.accent,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  shadows: _textShadows,
+                ),
+              ),
+            ],
+          ),
+        );
+      }).toList(),
+    );
+  }
+
   Widget _buildStatGrid(List<_StoryStat> visible) {
     if (visible.isEmpty) return const SizedBox.shrink();
 
@@ -554,9 +660,9 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.white),
         centerTitle: true,
-        title: const Text(
-          'Compartir sesion',
-          style: TextStyle(
+        title: Text(
+          widget.isEventResult ? 'Compartir resultado' : 'Compartir sesion',
+          style: const TextStyle(
             color: Colors.white,
             fontSize: 18,
             fontWeight: FontWeight.bold,
@@ -566,7 +672,9 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
           IconButton(
             tooltip: 'Probar sobre fondo claro',
             icon: Icon(
-              _lightBackdrop ? Icons.dark_mode_outlined : Icons.light_mode_outlined,
+              _lightBackdrop
+                  ? Icons.dark_mode_outlined
+                  : Icons.light_mode_outlined,
               color: Colors.white,
             ),
             onPressed: () => setState(() => _lightBackdrop = !_lightBackdrop),
@@ -637,12 +745,26 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        itemCount: _allStats.length,
+        // El podio, cuando hay, es el primer chip: es lo primero que se ve en
+        // el sticker.
+        itemCount: _allStats.length + (widget.podium.isEmpty ? 0 : 1),
         separatorBuilder: (_, __) => const SizedBox(width: 8),
         itemBuilder: (context, i) {
+          if (widget.podium.isNotEmpty) {
+            if (i == 0) {
+              return _toggleChip(
+                label: 'PODIO',
+                on: _showPodium,
+                onTap: () => setState(() => _showPodium = !_showPodium),
+              );
+            }
+            i -= 1;
+          }
           final stat = _allStats[i];
           final on = _visible.contains(stat.id);
-          return GestureDetector(
+          return _toggleChip(
+            label: stat.label,
+            on: on,
             onTap: () => setState(() {
               if (on) {
                 _visible.remove(stat.id);
@@ -650,31 +772,41 @@ class _ShareStoryScreenState extends State<ShareStoryScreen> {
                 _visible.add(stat.id);
               }
             }),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: on
-                    ? AppTheme.accent.withOpacity(0.15)
-                    : Colors.white.withOpacity(0.05),
-                borderRadius: BorderRadius.circular(100),
-                border: Border.all(
-                  color: on
-                      ? AppTheme.accent.withOpacity(0.6)
-                      : Colors.white.withOpacity(0.12),
-                ),
-              ),
-              child: Text(
-                stat.label,
-                style: TextStyle(
-                  color: on ? AppTheme.accent : AppTheme.textSecondary,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
           );
         },
+      ),
+    );
+  }
+
+  Widget _toggleChip({
+    required String label,
+    required bool on,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: on
+              ? AppTheme.accent.withOpacity(0.15)
+              : Colors.white.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(100),
+          border: Border.all(
+            color: on
+                ? AppTheme.accent.withOpacity(0.6)
+                : Colors.white.withOpacity(0.12),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: on ? AppTheme.accent : AppTheme.textSecondary,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     );
   }
